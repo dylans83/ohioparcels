@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ohio Parcel Viewer</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700&family=Barlow:wght@300;400;500&display=swap" rel="stylesheet" />
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+<style>
+  :root {
+    --bg:        #0d1117;
+    --surface:   #161b22;
+    --border:    #30363d;
+    --accent:    #e8a020;
+    --accent2:   #f0c060;
+    --text:      #e6edf3;
+    --muted:     #8b949e;
+    --danger:    #f85149;
+    --success:   #3fb950;
+    --panel-w:   320px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Barlow', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── HEADER ── */
+  header {
+    height: 52px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 12px;
+    z-index: 1000;
+    flex-shrink: 0;
+  }
+
+  .logo {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-weight: 700;
+    font-size: 20px;
+    letter-spacing: 1px;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+
+  .logo span { color: var(--text); }
+
+  .header-divider {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    margin: 0 4px;
+  }
+
+  .search-wrap {
+    flex: 1;
+    max-width: 400px;
+    position: relative;
+  }
+
+  .search-wrap input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 36px 6px 12px;
+    color: var(--text);
+    font-family: 'Barlow', sans-serif;
+    font-size: 13px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .search-wrap input::placeholder { color: var(--muted); }
+  .search-wrap input:focus { border-color: var(--accent); }
+
+  .search-btn {
+    position: absolute;
+    right: 6px; top: 50%;
+    transform: translateY(-50%);
+    background: none; border: none; cursor: pointer;
+    color: var(--muted); font-size: 14px;
+    transition: color 0.2s;
+  }
+  .search-btn:hover { color: var(--accent); }
+
+  .search-results {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0; right: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    z-index: 2000;
+    display: none;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .search-result-item {
+    padding: 8px 12px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background 0.15s;
+  }
+  .search-result-item:hover { background: var(--bg); }
+  .search-result-item .addr { color: var(--text); }
+  .search-result-item .city { color: var(--muted); font-size: 11px; }
+
+  .header-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .layer-btn {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 12px;
+    color: var(--text);
+    font-family: 'Barlow', sans-serif;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .layer-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .layer-btn.active { background: var(--accent); border-color: var(--accent); color: #000; font-weight: 600; }
+
+  /* ── MAIN LAYOUT ── */
+  .main {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* ── MAP ── */
+  #map {
+    flex: 1;
+    cursor: crosshair;
+  }
+
+  /* Leaflet dark overrides */
+  .leaflet-control-zoom a {
+    background: var(--surface) !important;
+    color: var(--text) !important;
+    border-color: var(--border) !important;
+  }
+  .leaflet-control-zoom a:hover { background: var(--bg) !important; color: var(--accent) !important; }
+  .leaflet-control-attribution {
+    background: rgba(13,17,23,0.75) !important;
+    color: var(--muted) !important;
+    font-size: 10px !important;
+  }
+  .leaflet-control-attribution a { color: var(--muted) !important; }
+
+  /* ── SIDE PANEL ── */
+  .panel {
+    width: var(--panel-w);
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: transform 0.3s ease;
+    flex-shrink: 0;
+  }
+
+  .panel.hidden {
+    transform: translateX(var(--panel-w));
+    width: 0;
+    border: none;
+  }
+
+  .panel-header {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .panel-title {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 2px;
+  }
+
+  .panel-address {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.3;
+  }
+
+  .close-btn {
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 18px;
+    line-height: 1;
+    padding: 2px;
+    flex-shrink: 0;
+    transition: color 0.2s;
+    margin-left: 8px;
+  }
+  .close-btn:hover { color: var(--text); }
+
+  .panel-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0;
+  }
+
+  .panel-body::-webkit-scrollbar { width: 4px; }
+  .panel-body::-webkit-scrollbar-track { background: transparent; }
+  .panel-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .data-section {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .section-label {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+
+  .data-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .data-row:last-child { margin-bottom: 0; }
+
+  .data-key {
+    font-size: 11px;
+    color: var(--muted);
+    flex-shrink: 0;
+    width: 100px;
+    padding-top: 1px;
+  }
+
+  .data-val {
+    font-size: 13px;
+    color: var(--text);
+    font-weight: 400;
+    word-break: break-word;
+  }
+
+  .data-val.highlight {
+    color: var(--accent2);
+    font-weight: 500;
+  }
+
+  .data-val a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .data-val a:hover { text-decoration: underline; }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .badge-residential { background: rgba(63,185,80,0.15); color: var(--success); }
+  .badge-commercial { background: rgba(232,160,32,0.15); color: var(--accent); }
+  .badge-agricultural { background: rgba(56,139,253,0.15); color: #58a6ff; }
+  .badge-exempt { background: rgba(248,81,73,0.15); color: var(--danger); }
+  .badge-default { background: rgba(139,148,158,0.15); color: var(--muted); }
+
+  .panel-footer {
+    padding: 12px 16px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .action-btn {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+    color: var(--muted);
+    font-family: 'Barlow', sans-serif;
+    font-size: 11px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: center;
+  }
+  .action-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .action-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #000;
+    font-weight: 600;
+  }
+  .action-btn.primary:hover { background: var(--accent2); border-color: var(--accent2); }
+
+  /* ── STATUS BAR ── */
+  .status-bar {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(22,27,34,0.95);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 6px 16px;
+    font-size: 12px;
+    color: var(--muted);
+    pointer-events: none;
+    z-index: 500;
+    backdrop-filter: blur(8px);
+    white-space: nowrap;
+    transition: opacity 0.3s;
+  }
+
+  /* ── LOADING OVERLAY ── */
+  .loading-overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(13,17,23,0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 800;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .loading-overlay.active { opacity: 1; pointer-events: all; }
+
+  .spinner {
+    width: 32px; height: 32px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── TOAST ── */
+  .toast {
+    position: absolute;
+    top: 70px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-10px);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 18px;
+    font-size: 13px;
+    color: var(--muted);
+    z-index: 900;
+    opacity: 0;
+    transition: all 0.3s;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ── ZOOM WARNING ── */
+  .zoom-warning {
+    position: absolute;
+    top: 70px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(22,27,34,0.92);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 12px;
+    color: var(--accent);
+    z-index: 600;
+    pointer-events: none;
+    backdrop-filter: blur(6px);
+    display: none;
+  }
+
+  /* ── COORDINATES ── */
+  .coords-display {
+    position: absolute;
+    bottom: 8px;
+    left: 8px;
+    font-size: 10px;
+    color: var(--muted);
+    font-family: monospace;
+    z-index: 400;
+    background: rgba(13,17,23,0.6);
+    padding: 2px 6px;
+    border-radius: 3px;
+    pointer-events: none;
+  }
+
+  /* Empty state */
+  .empty-state {
+    padding: 40px 20px;
+    text-align: center;
+  }
+
+  .empty-icon {
+    font-size: 48px;
+    margin-bottom: 12px;
+    opacity: 0.3;
+  }
+
+  .empty-title {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .empty-desc {
+    font-size: 12px;
+    color: var(--muted);
+    opacity: 0.6;
+    line-height: 1.5;
+  }
+
+  /* ── LAYER SWITCHER ── */
+  .layer-switcher {
+    display: flex;
+    gap: 4px;
+  }
+
+  /* Leaflet highlight style */
+  .leaflet-interactive.parcel-highlight {
+    stroke: #e8a020;
+    stroke-width: 3;
+    fill: rgba(232,160,32,0.2);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Ohio <span>Parcels</span></div>
+  <div class="header-divider"></div>
+  <div class="search-wrap">
+    <input type="text" id="addressSearch" placeholder="Search address or owner name…" autocomplete="off" />
+    <button class="search-btn" onclick="doSearch()">⌕</button>
+    <div class="search-results" id="searchResults"></div>
+  </div>
+  <div class="header-right">
+    <div class="layer-switcher">
+      <button class="layer-btn active" id="btnSatellite" onclick="setBasemap('satellite')">🛰 Satellite</button>
+      <button class="layer-btn" id="btnTopo" onclick="setBasemap('topo')">🗺 Topo</button>
+      <button class="layer-btn" id="btnStreet" onclick="setBasemap('street')">🏙 Street</button>
+    </div>
+  </div>
+</header>
+
+<div class="main">
+  <div id="map"></div>
+
+  <div class="panel hidden" id="sidePanel">
+    <div class="panel-header">
+      <div>
+        <div class="panel-title" id="panelTitle">Parcel</div>
+        <div class="panel-address" id="panelAddress">—</div>
+      </div>
+      <button class="close-btn" onclick="closePanel()">✕</button>
+    </div>
+    <div class="panel-body" id="panelBody">
+      <div class="empty-state">
+        <div class="empty-icon">📍</div>
+        <div class="empty-title">No parcel selected</div>
+        <div class="empty-desc">Click a parcel on the map to view ownership and property details.</div>
+      </div>
+    </div>
+    <div class="panel-footer" id="panelFooter" style="display:none;">
+      <button class="action-btn" onclick="copyParcelData()">📋 Copy Data</button>
+      <button class="action-btn primary" id="auditorBtn" onclick="openAuditor()">View Auditor ↗</button>
+    </div>
+  </div>
+
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+  </div>
+
+  <div class="zoom-warning" id="zoomWarning">⬇ Zoom in to see parcel boundaries</div>
+  <div class="status-bar" id="statusBar">Click any parcel to view details</div>
+  <div class="toast" id="toast"></div>
+  <div class="coords-display" id="coordsDisplay"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+// ── CONFIG ──────────────────────────────────────────────
+const PARCEL_SERVICE = 'https://gis.ohiodnr.gov/arcgis_site2/rest/services/OIT_Services/odnr_landbase_v2/MapServer/4';
+const PARCEL_IDENTIFY = 'https://gis.ohiodnr.gov/arcgis_site2/rest/services/OIT_Services/odnr_landbase_v2/MapServer/identify';
+const MIN_ZOOM_PARCELS = 14;
+
+// Ohio center
+const OHIO_CENTER = [40.4173, -82.9071];
+
+// ── MAP INIT ─────────────────────────────────────────────
+const map = L.map('map', {
+  center: OHIO_CENTER,
+  zoom: 7,
+  zoomControl: true,
+  attributionControl: true,
+});
+
+// Basemap layers
+const basemaps = {
+  satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Esri, DigitalGlobe, USDA FSA',
+    maxZoom: 21
+  }),
+  topo: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Esri, USGS, NOAA',
+    maxZoom: 21
+  }),
+  street: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Esri, HERE, Garmin',
+    maxZoom: 21
+  })
+};
+
+basemaps.satellite.addTo(map);
+let currentBasemap = 'satellite';
+
+// Parcel WMS overlay (shows outlines on the map)
+const parcelWMS = L.tileLayer.wms(
+  'https://gis.ohiodnr.gov/arcgis_site2/services/OIT_Services/odnr_landbase_v2/MapServer/WMSServer',
+  {
+    layers: '4',
+    format: 'image/png',
+    transparent: true,
+    attribution: 'ODNR / OGRIP',
+    opacity: 0.6,
+    minZoom: MIN_ZOOM_PARCELS,
+  }
+);
+parcelWMS.addTo(map);
+
+// ── STATE ────────────────────────────────────────────────
+let selectedLayer = null;
+let currentParcelData = null;
+let currentAuditorLink = null;
+
+// ── BASEMAP SWITCH ────────────────────────────────────────
+function setBasemap(name) {
+  if (name === currentBasemap) return;
+  map.removeLayer(basemaps[currentBasemap]);
+  basemaps[name].addTo(map);
+  basemaps[name].bringToBack();
+  currentBasemap = name;
+  document.querySelectorAll('.layer-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn' + name.charAt(0).toUpperCase() + name.slice(1)).classList.add('active');
+}
+window.setBasemap = setBasemap;
+
+// ── ZOOM WARNING ──────────────────────────────────────────
+function updateZoomWarning() {
+  const z = map.getZoom();
+  const warn = document.getElementById('zoomWarning');
+  warn.style.display = z < MIN_ZOOM_PARCELS ? 'block' : 'none';
+}
+map.on('zoomend', updateZoomWarning);
+updateZoomWarning();
+
+// ── COORDINATES DISPLAY ───────────────────────────────────
+map.on('mousemove', (e) => {
+  const { lat, lng } = e.latlng;
+  document.getElementById('coordsDisplay').textContent =
+    `${lat.toFixed(5)}°N  ${Math.abs(lng).toFixed(5)}°W`;
+});
+
+// ── IDENTIFY (CLICK) ─────────────────────────────────────
+map.on('click', async (e) => {
+  if (map.getZoom() < MIN_ZOOM_PARCELS) {
+    showToast('Zoom in further to click parcels');
+    return;
+  }
+
+  setLoading(true);
+  clearSelection();
+
+  const { x, y } = map.project(e.latlng, map.getZoom());
+  const bounds = map.getBounds();
+  const size = map.getSize();
+
+  const params = new URLSearchParams({
+    f: 'json',
+    geometry: JSON.stringify({ x: e.latlng.lng, y: e.latlng.lat }),
+    geometryType: 'esriGeometryPoint',
+    sr: '4326',
+    layers: 'all:4',
+    tolerance: 4,
+    mapExtent: `${bounds.getWest()},${bounds.getSouth()},${bounds.getEast()},${bounds.getNorth()}`,
+    imageDisplay: `${size.x},${size.y},96`,
+    returnGeometry: 'true',
+    returnFieldName: 'false',
+    f: 'json',
+  });
+
+  try {
+    const res = await fetch(`${PARCEL_IDENTIFY}?${params}`);
+    const data = await res.json();
+
+    if (!data.results || data.results.length === 0) {
+      showToast('No parcel found at that location');
+      setLoading(false);
+      return;
+    }
+
+    const result = data.results[0];
+    const attrs = result.attributes;
+    const geom = result.geometry;
+
+    // Draw highlight polygon
+    if (geom && geom.rings) {
+      const latlngs = geom.rings.map(ring =>
+        ring.map(pt => [pt[1], pt[0]])
+      );
+      selectedLayer = L.polygon(latlngs, {
+        color: '#e8a020',
+        weight: 3,
+        fillColor: '#e8a020',
+        fillOpacity: 0.18,
+        interactive: false,
+      }).addTo(map);
+    }
+
+    displayParcelData(attrs, result);
+  } catch (err) {
+    console.error(err);
+    showToast('Error fetching parcel data — try again');
+  }
+
+  setLoading(false);
+});
+
+// ── DISPLAY DATA ─────────────────────────────────────────
+function displayParcelData(attrs, result) {
+  currentParcelData = attrs;
+
+  const pin = attrs['PIN'] || attrs['STATEWIDE_PIN'] || attrs['pin'] || '—';
+  const owner1 = attrs['OWNER'] || attrs['OWNER1'] || attrs['owner1'] || attrs['OWN_NAME1'] || '—';
+  const owner2 = attrs['OWNER2'] || attrs['OWN_NAME2'] || '';
+  const addr = attrs['SITUS_NUM'] || attrs['SITUS'] || attrs['ADDRESS'] || attrs['ADDR'] || '';
+  const addrSt = attrs['SITUS_ST'] || attrs['STREET'] || '';
+  const city = attrs['SITUS_CITY'] || attrs['CITY'] || attrs['MUNICIPALITY'] || '';
+  const state = 'OH';
+  const zip = attrs['SITUS_ZIP'] || attrs['ZIP'] || '';
+  const county = attrs['COUNTY_NAME'] || attrs['COUNTY'] || '';
+  const acres = attrs['ASSR_ACRES'] || attrs['CALC_ACRES'] || attrs['GIS_ACRES'] || '';
+  const landUse = attrs['CLASS_DESCRIPTION'] || attrs['LUC_DESC'] || attrs['LAND_USE'] || attrs['LUC'] || '';
+  const taxVal = attrs['TOTAL_VALUE'] || attrs['APPRAISAL_VAL'] || attrs['APPRAISED'] || '';
+  const mailAddr = attrs['TAX_ADDR1'] || attrs['MAIL_ADDR'] || attrs['OWNER_ADDRESS'] || '';
+  const mailCity = attrs['TAX_CITY'] || attrs['MAIL_CITY'] || '';
+  const mailState = attrs['TAX_STATE'] || attrs['MAIL_STATE'] || '';
+  const mailZip = attrs['TAX_ZIP'] || attrs['MAIL_ZIP'] || '';
+  currentAuditorLink = attrs['AUD_LINK'] || attrs['AUDITOR_URL'] || null;
+
+  // Build address string
+  const fullAddr = [addr, addrSt, city, state, zip].filter(Boolean).join(' ').trim() || 'Address not available';
+
+  document.getElementById('panelTitle').textContent = county ? `${county} County` : 'Ohio Parcel';
+  document.getElementById('panelAddress').textContent = fullAddr;
+
+  const lu = (landUse || '').toLowerCase();
+  let badgeClass = 'badge-default';
+  if (lu.includes('resid') || lu.includes('home') || lu.includes('dwelling')) badgeClass = 'badge-residential';
+  else if (lu.includes('comm') || lu.includes('retail') || lu.includes('office')) badgeClass = 'badge-commercial';
+  else if (lu.includes('agri') || lu.includes('farm') || lu.includes('crop')) badgeClass = 'badge-agricultural';
+  else if (lu.includes('exempt') || lu.includes('public') || lu.includes('gov')) badgeClass = 'badge-exempt';
+
+  const bodyRows = `
+    <div class="data-section">
+      <div class="section-label">Ownership</div>
+      <div class="data-row">
+        <div class="data-key">Owner</div>
+        <div class="data-val highlight">${owner1 || '—'}</div>
+      </div>
+      ${owner2 ? `<div class="data-row"><div class="data-key">Owner 2</div><div class="data-val">${owner2}</div></div>` : ''}
+      ${mailAddr ? `
+      <div class="data-row">
+        <div class="data-key">Mailing Addr</div>
+        <div class="data-val">${[mailAddr, mailCity, mailState, mailZip].filter(Boolean).join(', ')}</div>
+      </div>` : ''}
+    </div>
+
+    <div class="data-section">
+      <div class="section-label">Parcel Info</div>
+      <div class="data-row">
+        <div class="data-key">PIN</div>
+        <div class="data-val">${pin}</div>
+      </div>
+      ${county ? `<div class="data-row"><div class="data-key">County</div><div class="data-val">${county}</div></div>` : ''}
+      ${acres ? `<div class="data-row"><div class="data-key">Acres</div><div class="data-val">${parseFloat(acres).toFixed(3)} ac</div></div>` : ''}
+      ${landUse ? `<div class="data-row"><div class="data-key">Land Use</div><div class="data-val"><span class="badge ${badgeClass}">${landUse}</span></div></div>` : ''}
+    </div>
+
+    ${taxVal ? `
+    <div class="data-section">
+      <div class="section-label">Valuation</div>
+      <div class="data-row">
+        <div class="data-key">Appraised</div>
+        <div class="data-val">$${Number(taxVal).toLocaleString()}</div>
+      </div>
+    </div>` : ''}
+
+    <div class="data-section">
+      <div class="section-label">Raw Attributes</div>
+      ${Object.entries(attrs).filter(([k]) => !['Shape', 'SHAPE', 'Shape_Length', 'Shape_Area'].includes(k))
+        .map(([k, v]) => v != null && v !== '' ? `
+        <div class="data-row">
+          <div class="data-key">${k}</div>
+          <div class="data-val" style="font-size:11px;color:var(--muted)">${v}</div>
+        </div>` : '').join('')}
+    </div>
+  `;
+
+  document.getElementById('panelBody').innerHTML = bodyRows;
+  document.getElementById('panelFooter').style.display = 'flex';
+  document.getElementById('sidePanel').classList.remove('hidden');
+
+  const audBtn = document.getElementById('auditorBtn');
+  if (currentAuditorLink) {
+    audBtn.style.display = 'block';
+  } else {
+    audBtn.style.display = 'none';
+  }
+}
+
+// ── HELPERS ──────────────────────────────────────────────
+function clearSelection() {
+  if (selectedLayer) { map.removeLayer(selectedLayer); selectedLayer = null; }
+}
+
+function closePanel() {
+  document.getElementById('sidePanel').classList.add('hidden');
+  clearSelection();
+  currentParcelData = null;
+}
+window.closePanel = closePanel;
+
+function setLoading(on) {
+  document.getElementById('loadingOverlay').classList.toggle('active', on);
+}
+
+function showToast(msg, duration = 2500) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), duration);
+}
+
+function copyParcelData() {
+  if (!currentParcelData) return;
+  const text = Object.entries(currentParcelData)
+    .filter(([k]) => !['Shape', 'SHAPE', 'Shape_Length', 'Shape_Area'].includes(k))
+    .map(([k, v]) => `${k}: ${v}`).join('\n');
+  navigator.clipboard.writeText(text).then(() => showToast('✓ Parcel data copied'));
+}
+window.copyParcelData = copyParcelData;
+
+function openAuditor() {
+  if (currentAuditorLink) window.open(currentAuditorLink, '_blank');
+}
+window.openAuditor = openAuditor;
+
+// ── ADDRESS SEARCH ────────────────────────────────────────
+let searchTimeout;
+const searchInput = document.getElementById('addressSearch');
+const searchResults = document.getElementById('searchResults');
+
+searchInput.addEventListener('input', () => {
+  clearTimeout(searchTimeout);
+  const q = searchInput.value.trim();
+  if (q.length < 4) { searchResults.style.display = 'none'; return; }
+  searchTimeout = setTimeout(() => geocodeAddress(q), 400);
+});
+
+searchInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') doSearch();
+  if (e.key === 'Escape') { searchResults.style.display = 'none'; }
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.search-wrap')) searchResults.style.display = 'none';
+});
+
+async function geocodeAddress(q) {
+  try {
+    const url = `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(q + ', Ohio')}&benchmark=Public_AR_Current&format=json`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const matches = data.result?.addressMatches || [];
+
+    if (matches.length === 0) {
+      searchResults.style.display = 'none';
+      return;
+    }
+
+    searchResults.innerHTML = matches.slice(0, 5).map((m, i) => `
+      <div class="search-result-item" onclick="selectGeoResult(${m.coordinates.y}, ${m.coordinates.x}, '${m.matchedAddress.replace(/'/g, "\\'")}')">
+        <div class="addr">${m.matchedAddress}</div>
+      </div>
+    `).join('');
+    searchResults.style.display = 'block';
+  } catch (e) {
+    // silent fail
+  }
+}
+
+function selectGeoResult(lat, lng, addr) {
+  searchResults.style.display = 'none';
+  searchInput.value = addr;
+  map.setView([lat, lng], 17);
+  setTimeout(() => {
+    map.fire('click', { latlng: L.latLng(lat, lng) });
+  }, 500);
+}
+window.selectGeoResult = selectGeoResult;
+
+async function doSearch() {
+  const q = searchInput.value.trim();
+  if (!q) return;
+  searchResults.style.display = 'none';
+  setLoading(true);
+  try {
+    const url = `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(q + ', Ohio')}&benchmark=Public_AR_Current&format=json`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const matches = data.result?.addressMatches || [];
+    if (matches.length > 0) {
+      const m = matches[0];
+      map.setView([m.coordinates.y, m.coordinates.x], 17);
+      setTimeout(() => {
+        map.fire('click', { latlng: L.latLng(m.coordinates.y, m.coordinates.x) });
+      }, 600);
+    } else {
+      showToast('Address not found in Ohio');
+    }
+  } catch (e) {
+    showToast('Search failed — check connection');
+  }
+  setLoading(false);
+}
+window.doSearch = doSearch;
+
+// ── OHIO BORDER OUTLINE ───────────────────────────────────
+async function loadOhioBorder() {
+  try {
+    const res = await fetch('https://maps.ohio.gov/arcgis/rest/services/Hosted/Ohio_County_Boundaries_Land_Only/FeatureServer/0/query?where=1%3D1&outFields=NAME&outSR=4326&f=geojson');
+    const data = await res.json();
+    L.geoJSON(data, {
+      style: {
+        color: '#e8a020',
+        weight: 1.5,
+        fillOpacity: 0,
+        interactive: false,
+      }
+    }).addTo(map);
+  } catch (e) {
+    // fine if this fails
+  }
+}
+loadOhioBorder();
+
+// ── STATUS BAR ────────────────────────────────────────────
+map.on('zoomend', () => {
+  const z = map.getZoom();
+  const sb = document.getElementById('statusBar');
+  if (z < MIN_ZOOM_PARCELS) {
+    sb.textContent = `Zoom in to zoom level ${MIN_ZOOM_PARCELS}+ to interact with parcels`;
+  } else {
+    sb.textContent = 'Click any parcel to view details';
+  }
+});
+
+}); // end DOMContentLoaded
+</script>
+</body>
+</html>
